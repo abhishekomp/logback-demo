@@ -1,0 +1,46 @@
+<configuration>
+    <!--
+      LOG_LEVEL is a Java system property,
+      e.g., -DLOG_LEVEL=DEBUG when starting the JVM.
+      If not set, defaults to INFO.
+      For OS environment variable, use ${env.LOG_LEVEL}.
+      java -DLOG_LEVEL=DEBUG -jar myapp.jar
+      mvn exec:java -DLOG_LEVEL=DEBUG
+    -->
+    <!-- Define a property for the log level, defaulting to INFO if not set -->
+    <!-- This allows you to set the log level via a SYSTEM PROPERTY -->
+    <!-- NOTE: In the current file, LOG_LEVEL is NOT an ENVIRONMENT VARIABLE -->
+    <!-- This property can be overridden by setting the LOG_LEVEL environment variable -->
+    <!-- If LOG_LEVEL is not set, it defaults to INFO -->
+    <!-- ${LOG_LEVEL:-INFO} means: use the LOG_LEVEL system property if set, otherwise fallback to INFO. -->
+    <property name="LOG_LEVEL" value="${LOG_LEVEL:-INFO}"/>
+    <!-- Console Appender using colored encodings -->
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <!-- File Appender: always overwrites the previous log (not rolling) -->
+    <appender name="FILE" class="ch.qos.logback.core.FileAppender">
+        <file>app.log</file> <!-- The log file will be created in the working dir -->
+        <append>false</append>  <!-- Overwrite log file every time -->
+        <encoder>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss} %-5level %logger{36} - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <!-- Set default logging level here -->
+    <!-- Set logging level directly: INFO (change to DEBUG, ERROR, etc. as needed) -->
+    <root level="${LOG_LEVEL}">
+        <appender-ref ref="CONSOLE" />
+        <appender-ref ref="FILE" />
+    </root>
+
+    <!-- Example: Set a different level for your class/package -->
+<!--    <logger name="org.example" level="DEBUG"/>-->
+
+    <!-- Example: Set a different level for your class/package -->
+<!--    <logger name="org.example.util" level="INFO"/>-->
+
+</configuration>
