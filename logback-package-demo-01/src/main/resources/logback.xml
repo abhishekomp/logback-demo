@@ -1,13 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-    <!-- Console Appender using colored encodings -->
+    <!-- Define a system property for log level -->
+    <property name="LOG_LEVEL" value="${LOG_LEVEL:-INFO}" />
+
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <!-- Pattern with color highlighting based on log level -->
         <encoder>
-            <pattern>%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n</pattern>
+            <pattern>
+                %d{yyyy-MM-dd HH:mm:ss} [%thread] %highlight(%-5level){FATAL=red blink, ERROR=red, WARN=yellow bold, INFO=green, DEBUG=blue, TRACE=cyan} %logger{36} - %msg%n
+            </pattern>
         </encoder>
     </appender>
 
-    <!-- Set default logging level here -->
-    <root level="INFO">
+    <!-- Root logger at dynamic level -->
+    <root level="${LOG_LEVEL}">
         <appender-ref ref="CONSOLE" />
     </root>
 
@@ -16,5 +22,4 @@
 
     <!-- Example: Set a different level for your class/package -->
     <logger name="org.example.util" level="INFO"/>
-
 </configuration>
