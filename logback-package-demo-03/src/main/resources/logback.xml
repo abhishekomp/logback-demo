@@ -1,4 +1,12 @@
-<configuration>
+<configuration scan="true" scanPeriod="30 seconds">
+    <!--
+      scan="true"        → Logback watches this file for changes. No restart needed!
+      scanPeriod="30 s"  → Re-reads the file every 30 seconds.
+
+      Practical use: In production, you can change a log level from INFO to DEBUG
+      and back without bouncing the JVM. Very useful for diagnosing live issues.
+      Default scan period if omitted is 1 minute.
+    -->
     <!--
       LOG_LEVEL is a Java system property,
       e.g., -DLOG_LEVEL=DEBUG when starting the JVM.
@@ -14,6 +22,7 @@
     <!-- If LOG_LEVEL is not set, it defaults to INFO -->
     <!-- ${LOG_LEVEL:-INFO} means: use the LOG_LEVEL system property if set, otherwise fallback to INFO. -->
     <property name="LOG_LEVEL" value="${LOG_LEVEL:-INFO}"/>
+
     <!-- Console Appender using colored encodings -->
     <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
         <encoder>
@@ -21,21 +30,89 @@
         </encoder>
     </appender>
 
+    <!--
+      ═══════════════════════════════════════════════════════════════════
+      OPTION A — Plain FileAppender (used in this demo)
+      Overwrites the file on every start. Simple; good for short-lived demos.
+      ═══════════════════════════════════════════════════════════════════
+    -->
     <!-- File Appender: always overwrites the previous log (not rolling) -->
     <appender name="FILE" class="ch.qos.logback.core.FileAppender">
         <file>app.log</file> <!-- The log file will be created in the working dir -->
-        <append>false</append>  <!-- Overwrite log file every time -->
+        <append>false</append>  <!-- false = overwrite; true = append to existing -->
         <encoder>
             <pattern>%d{yyyy-MM-dd HH:mm:ss} %-5level %logger{36} - %msg%n</pattern>
         </encoder>
     </appender>
+
+    <!--
+      ═══════════════════════════════════════════════════════════════════
+      OPTION B — RollingFileAppender (recommended for production!)
+      Rotates log files daily AND when they exceed 10 MB.
+      Keeps compressed archives for 30 days, capped at 1 GB total.
+      Uncomment this block and replace FILE references below to use it.
+      ═══════════════════════════════════════════════════════════════════
+    -->
+    <!--
+    <appender name="ROLLING_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>app.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <!- - Roll over every day AND whenever the file exceeds maxFileSize - ->
+            <fileNamePattern>logs/app.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <!- - Max size of a single log file before it rolls - ->
+            <maxFileSize>10MB</maxFileSize>
+            <!- - Keep 30 days of history - ->
+            <maxHistory>30</maxHistory>
+            <!- - Total cap across all archived files (prevents disk exhaustion) - ->
+            <totalSizeCap>1GB</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss} %-5level %logger{36} - %msg%n</pattern>
+        </encoder>
+    </appender>
+    -->
 
     <!-- Set default logging level here -->
     <!-- Set logging level directly: INFO (change to DEBUG, ERROR, etc. as needed) -->
     <root level="${LOG_LEVEL}">
         <appender-ref ref="CONSOLE" />
         <appender-ref ref="FILE" />
+        <!-- Switch FILE → ROLLING_FILE above for production-style rolling logs -->
+        <!-- Switch FILE → ASYNC_FILE below for non-blocking async logging -->
     </root>
+
+    <!--
+      ═══════════════════════════════════════════════════════════════════
+      OPTION C — AsyncAppender (recommended for high-throughput production)
+      Wraps any other appender so log writes happen on a background thread.
+      Your application threads are never blocked waiting for disk I/O.
+
+      How it works:
+        - Log events are placed into an in-memory queue (default size: 256).
+        - A single background thread drains the queue and writes to the real appender.
+        - If the queue fills up (app logging too fast), behavior depends on discardingThreshold.
+
+      Key settings:
+        queueSize           - How many log events to buffer (default 256).
+        discardingThreshold - When queue is X% full, start dropping TRACE/DEBUG/INFO.
+                              0 = never discard (safe but may block if queue overflows).
+                              20 (default) = discard low-level events when 80% full.
+        includeCallerData   - false (default) is faster; true adds file/line info but costs CPU.
+
+      Uncomment ASYNC_FILE and replace FILE reference in <root> to enable.
+      ═══════════════════════════════════════════════════════════════════
+    -->
+    <!--
+    <appender name="ASYNC_FILE" class="ch.qos.logback.classic.AsyncAppender">
+        <appender-ref ref="FILE"/>
+        <!- - Buffer up to 512 log events in memory before writing - ->
+        <queueSize>512</queueSize>
+        <!- - 0 = never silently drop events; default 20 = drop TRACE/DEBUG/INFO when 80% full - ->
+        <discardingThreshold>0</discardingThreshold>
+        <!- - true = include caller class/method/line info, but costs extra CPU - ->
+        <includeCallerData>false</includeCallerData>
+    </appender>
+    -->
 
     <!-- Example: Set a different level for your class/package -->
 <!--    <logger name="org.example" level="DEBUG"/>-->

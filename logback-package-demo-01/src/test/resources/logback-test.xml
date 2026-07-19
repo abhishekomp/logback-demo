@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  logback-test.xml — Logback configuration used ONLY during tests.
+
+  Logback checks the classpath in this order:
+    1. logback-test.xml  ← test classpath wins
+    2. logback.xml       ← production / runtime config
+
+  Maven puts src/test/resources before src/main/resources in the test classpath,
+  so this file is automatically used when you run `mvn test`.
+
+  Goal: Keep test output clean and fast by silencing non-critical logging.
+  Flip any level to DEBUG if a specific test needs more detail.
+-->
+<configuration>
+
+    <appender name="TEST_STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <!-- Minimal pattern: no date, short logger name -->
+            <pattern>TEST | %-5level [%logger{25}] - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <!-- Show only WARN+ from application code during tests -->
+    <logger name="org.example"      level="WARN"/>
+    <logger name="org.example.util" level="WARN"/>
+
+    <!-- Root catches everything else at WARN (silences third-party library DEBUG noise) -->
+    <root level="WARN">
+        <appender-ref ref="TEST_STDOUT"/>
+    </root>
+
+</configuration>
+

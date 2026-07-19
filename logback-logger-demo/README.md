@@ -1,4 +1,4 @@
-# 📚 Logback & SLF4J Logging: Logger Names, Appenders, and Routing
+# 📚 Logback & SLF4J Logging: Logger Names, Appenders, Routing, MDC & Best Practices
 
 ---
 
@@ -150,9 +150,7 @@
 
 ## 12. **References**
 
-- [Logback Manuals: Loggers](https://logback.qos.ch/manual/architecture.html#loggerContext)
-- [Logback: Appenders, Additivity, and Logger Hierarchies](https://logback.qos.ch/manual/appenders.html)
-- [SLF4J: Logging facade](https://www.slf4j.org/manual.html)
+- See section 18 below for the full reference list.
 
 ---
 
@@ -173,3 +171,167 @@ customLog.info("This logs to the explicit custom logger!");
 With this README, any Java developer new to Logback and SLF4J can understand how log routing by logger name works, how logger/appender-ref/root interact, and how to control and troubleshoot their output!
 
 ---
+
+## 14. **⚡ Parameterized Logging — Performance Tip**
+
+One of the most common Logback mistakes is using string concatenation in log calls:
+
+```java
+// ❌ BAD — the string is ALWAYS built, even if DEBUG is disabled!
+logger.debug("User object: " + user.toString());  // toString() called regardless of level
+
+// ✅ GOOD — {} placeholder; string is built ONLY if DEBUG is enabled
+logger.debug("User object: {}", user);
+
+// ✅ GOOD — multiple placeholders
+logger.debug("Processing item {} of {} for user {}", index, total, userId);
+
+// ✅ GOOD (SLF4J 2.0+ / Logback 1.3+) — supplier/lambda for truly expensive operations
+// The lambda is evaluated ONLY if DEBUG is enabled
+logger.atDebug().log(() -> "Expensive data: " + buildExpensiveString());
+```
+
+**Why it matters:**  
+In production (usually INFO level), DEBUG calls are extremely frequent but suppressed.  
+With `+` concatenation, every suppressed DEBUG call still pays the cost of string building.  
+With `{}` placeholders or lambdas, suppressed calls have near-zero overhead.
+
+---
+
+## 15. **🛡️ Level Guard (`isXxxEnabled`) — When to Use**
+
+`isDebugEnabled()` is the old-school guard for protecting expensive computations.  
+With `{}` placeholders it's rarely needed, but use it when building the argument itself is expensive:
+
+```java
+// Only needed when computing the argument is expensive and {} won't help
+if (logger.isDebugEnabled()) {
+    logger.debug("Full object graph: {}", buildVeryExpensiveReport());
+}
+
+// SLF4J 2.0+ replaces the above pattern cleanly:
+logger.atDebug().log(() -> "Full object graph: " + buildVeryExpensiveReport());
+```
+
+| Pattern                         | When to use                                      |
+|---------------------------------|--------------------------------------------------|
+| `logger.debug("msg {}", val)`   | Most cases — fast and idiomatic                  |
+| `if (isDebugEnabled()) {...}`   | When the argument computation itself is expensive|
+| `logger.atDebug().log(() -> ...)` | SLF4J 2.0+ lazy supplier — best for expensive ops|
+
+---
+
+## 16. **🗂️ MDC — Mapped Diagnostic Context**
+
+MDC is one of Logback's most powerful real-world features.  
+It lets you attach key-value pairs (like `requestId`, `userId`, `traceId`) to the **current thread's context**.  
+Every log line emitted from that thread then automatically carries those values — no need to pass them as arguments.
+
+### Why MDC is important
+
+In a web application, hundreds of log lines may be interleaved across threads.  
+Without MDC you cannot tell which lines belong to which HTTP request.  
+With MDC + a correlation/request ID, you can grep all lines for a single request:
+
+```sh
+grep "REQ-ABC-111" app.log
+```
+
+### How to use MDC
+
+```java
+import org.slf4j.MDC;
+
+// Put context values before any logging in the "request scope"
+MDC.put("requestId", "REQ-ABC-111");
+MDC.put("userId", "user-001");
+
+try {
+    logger.info("Processing started");   // automatically includes requestId + userId
+    logger.warn("Slow response");        // same
+} finally {
+    // ⚠️ ALWAYS clear MDC — threads are reused in thread pools!
+    // Forgetting this means the next task on the same thread inherits stale context.
+    MDC.clear();
+}
+```
+
+### Expose MDC values in the log pattern
+
+Add `%X{key}` to your logback.xml pattern:
+
+```xml
+<pattern>%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{30} [reqId=%X{requestId:-N/A}] - %msg%n</pattern>
+```
+
+`%X{requestId:-N/A}` means: print the MDC value for `requestId`, or `N/A` if not set.
+
+### Sample output with MDC
+
+```
+2025-09-19 10:00:01 [main] INFO  org.example.MDCDemo [reqId=REQ-ABC-111 user=user-001] - Processing started
+2025-09-19 10:00:01 [main] WARN  org.example.MDCDemo [reqId=REQ-ABC-111 user=user-001] - Slow response
+2025-09-19 10:00:02 [main] INFO  org.example.MDCDemo [reqId=N/A         user=N/A      ] - All requests processed. MDC cleared.
+```
+
+### MDC gotchas
+
+| Gotcha                          | Fix                                              |
+|---------------------------------|--------------------------------------------------|
+| Forgetting `MDC.clear()`        | Use `try-finally` — always                       |
+| MDC leaking between threads     | MDC is thread-local; it does NOT propagate to child threads automatically |
+| Async logging                   | Use `MDCAdapter` or propagate MDC snapshot manually |
+
+### See it in action
+
+`MDCDemo.java` in this module runs two simulated requests, each with its own `requestId` and `userId` in MDC.  
+The `logback.xml` STDOUT_MDC appender shows these values in every log line.
+
+---
+
+## 17. **📄 logback-test.xml — Separate Config for Tests**
+
+Place a `logback-test.xml` in `src/test/resources/` to give tests a quieter logging config.
+
+**Is the filename a convention or a requirement?**  
+Both. Logback's `ContextInitializer` searches the classpath in this **exact fixed order**:
+
+```
+1. logback-test.xml   ← test classpath first (Maven puts test/resources before main/resources)
+2. logback.groovy     ← Groovy DSL (if available)
+3. logback.xml        ← standard config
+4. (none found)       → BasicConfigurator fallback: DEBUG to console
+```
+
+The names are **hardcoded** in Logback's source code — they are not configurable.  
+If you name your file `my-logback.xml`, it will NOT be found automatically.  
+(You can still point to it explicitly with `-Dlogback.configurationFile=path/to/my-logback.xml`.)
+
+```xml
+<!-- src/test/resources/logback-test.xml -->
+<configuration>
+    <appender name="TEST_STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>TEST | %-5level [%logger{25}] - %msg%n</pattern>
+        </encoder>
+    </appender>
+    <!-- Silence application DEBUG during tests -->
+    <logger name="org.example" level="WARN"/>
+    <root level="WARN">
+        <appender-ref ref="TEST_STDOUT"/>
+    </root>
+</configuration>
+```
+
+A `logback-test.xml` is already included in `src/test/resources/` of every module in this project.
+
+---
+
+## 18. **References**
+
+- [Logback Manuals: Loggers](https://logback.qos.ch/manual/architecture.html#loggerContext)
+- [Logback: Appenders, Additivity, and Logger Hierarchies](https://logback.qos.ch/manual/appenders.html)
+- [Logback: MDC](https://logback.qos.ch/manual/mdc.html)
+- [SLF4J: Logging facade](https://www.slf4j.org/manual.html)
+- [SLF4J 2.0 Fluent API (lazy logging)](https://www.slf4j.org/api/org/slf4j/Logger.html#atDebug())
+

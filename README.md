@@ -1,72 +1,109 @@
-# logback-package-demo-01, 02, 03
+# Logback Learning Project
 
-This demo project shows how to use **Logback logging in a plain Java Maven project**, organize logs per package, and build a runnable JAR with all dependencies using the **Maven Shade Plugin**.  
-It also demonstrates setting the log level dynamically at runtime via a system property.
+A hands-on, progressive learning project for **SLF4J + Logback logging in plain Java Maven projects**.  
+Each module introduces one or two new concepts, building toward a fully production-ready setup.
 
 ---
 
-## **Features**
+## **Module Overview & Learning Path**
 
-- SLF4J + Logback logging framework in a plain Java application
-- Console and file logging
+| Module | What it teaches | Key new concept |
+|--------|----------------|-----------------|
+| [`logback-logger-demo`](logback-logger-demo/) | Logger names, routing, additivity, MDC | Custom string loggers · `additivity` · MDC |
+| [`logback-package-demo-01`](logback-package-demo-01/) | Basic console logging, per-package log levels, dynamic level via `-D` | `<logger>` hierarchy · `${LOG_LEVEL:-INFO}` |
+| [`logback-package-demo-02`](logback-package-demo-02/) | Adding a FileAppender alongside ConsoleAppender | `FileAppender` · `<append>false` |
+| [`logback-package-demo-03`](logback-package-demo-03/) | Fat JAR + RollingFileAppender + auto-reload + AsyncAppender | `maven-shade-plugin` · `RollingFileAppender` · `scan` · `AsyncAppender` |
+
+**Recommended reading order:** logger-demo → 01 → 02 → 03
+
+---
+
+## **Topics Covered Across All Modules**
+
+- SLF4J + Logback setup in a plain Java Maven project (no Spring Boot required)
+- Console and file logging, color-highlighted output
 - Per-package log level configuration via `logback.xml`
-- Fully self-contained JAR with all dependencies (using Maven Shade Plugin)
-- Supports dynamic log level changes using a JVM property at runtime
-- Examples for running with `java -jar` and `java -cp`
+- Dynamic log level at runtime via JVM system property (`-DLOG_LEVEL=DEBUG`)
+- Fully self-contained fat JAR with Maven Shade Plugin
+- **MDC (Mapped Diagnostic Context)** — attaching request/user IDs to all log lines
+- **RollingFileAppender** — production-grade log rotation by size and date
+- **AsyncAppender** — non-blocking logging for high-throughput production apps
+- **Config auto-reload** (`scan="true"`) — change log levels without restarting
+- **Parameterized logging** (`{}` placeholders) for performance
+- **`logback-test.xml`** — separate, quieter logging config for tests
+- Appender additivity, logger hierarchy, root fallback
 
 ---
 
-## **Dependencies Overview**
+## **Why Two Dependencies? — SLF4J + Logback Explained**
 
-- **`slf4j-api`**: The standard logging API you call from your code.
-- **`logback-classic`**: Implements the SLF4J API, writes logs to console/file.
-- **`maven-shade-plugin`**: Creates a “fat”/“uber” JAR bundling all dependencies so you can run with `java -jar ...` without needing to manage classpath arguments manually.
-
----
-
-## **Logback Configuration (logback.xml)**
-
-- Controls global and per-package log levels (e.g., DEBUG for one package, INFO for another)
-- Defines appenders for both console and file output
-- File appender overwrites previous logs on every run
+Every module uses exactly two logging dependencies:
 
 ```xml
-<configuration>
-    <!-- LOG_LEVEL is a system property (-DLOG_LEVEL=...) passed to JVM at launch -->
-    <property name="LOG_LEVEL" value="${LOG_LEVEL:-INFO}"/>
-    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
-        <encoder>
-            <pattern>%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n</pattern>
-        </encoder>
-    </appender>
-    <appender name="FILE" class="ch.qos.logback.core.FileAppender">
-        <file>app.log</file>
-        <append>false</append>
-        <encoder>
-            <pattern>%d{yyyy-MM-dd HH:mm:ss} %-5level %logger{36} - %msg%n</pattern>
-        </encoder>
-    </appender>
+<dependency>
+    <groupId>org.slf4j</groupId>
+    <artifactId>slf4j-api</artifactId>       <!-- The API -->
+</dependency>
+<dependency>
+    <groupId>ch.qos.logback</groupId>
+    <artifactId>logback-classic</artifactId> <!-- The implementation -->
+</dependency>
+```
 
-    <!-- Per-package log levels -->
-    <logger name="com.example.core" level="INFO" />
-    <logger name="com.example.util" level="DEBUG" />
+**Why both?**
 
-    <!-- Default logging level for all other packages -->
-    <root level="${LOG_LEVEL}">
-        <appender-ref ref="CONSOLE" />
-        <appender-ref ref="FILE" />
-    </root>
+| Library | Role | Analogy |
+|---------|------|---------|
+| `slf4j-api` | The logging **facade** / interface your code calls | JDBC API |
+| `logback-classic` | The logging **implementation** that does the actual work | MySQL JDBC driver |
+
+Your Java code only ever imports `org.slf4j.Logger` — never anything from `ch.qos.logback`.  
+This means you can swap Logback for Log4j2 or java.util.logging later without changing your code at all.
+
+**The "one binding" rule:**  
+SLF4J allows exactly **one implementation** on the classpath at runtime.  
+If you accidentally add both `logback-classic` AND `log4j-slf4j-impl`, SLF4J prints a warning and picks one arbitrarily.  
+Always check with `mvn dependency:tree` if you see `SLF4J: Class path contains multiple SLF4J providers`.
+
+---
+
+## **`logback.xml` Naming — Convention or Requirement?**
+
+> **Both.** It is a naming convention that Logback has turned into a hard requirement for auto-discovery.
+
+When your application starts, Logback's `ContextInitializer` searches the **classpath** for config files in this exact order:
+
+```
+1. logback-test.xml   ← checked first (useful for tests)
+2. logback.groovy     ← Groovy DSL config (if groovy is present)
+3. logback.xml        ← standard XML config
+4. (none found)       → falls back to BasicConfigurator: DEBUG to console, no file
+```
+
+**Why this matters:**
+- The file **must** be named exactly `logback.xml` (or `logback-test.xml`) for Logback to find it automatically.
+- Place it in `src/main/resources/` and Maven will put it on the classpath at `target/classes/logback.xml`.
+- Place `logback-test.xml` in `src/test/resources/` — Maven puts test resources first in the test classpath, so it overrides `logback.xml` during `mvn test`.
+
+**Override the location at runtime** (useful if you want to point to an external config file):
+```sh
+java -Dlogback.configurationFile=/etc/myapp/logback.xml -jar myapp.jar
+```
+
+**Quick check — what config is Logback actually using?** Add `debug="true"` temporarily:
+```xml
+<configuration debug="true">
+    ...
 </configuration>
 ```
-- `${LOG_LEVEL}` is a **Java system property**, e.g., `-DLOG_LEVEL=DEBUG`.
-- To use an environment variable (uncommon), use `${env.LOG_LEVEL}` in XML.
+Logback will print its own internal status messages showing which file it loaded and from where.
 
 ---
 
 ## **Shade Plugin Notes**
 
 - The `maven-shade-plugin` is required to produce a **fat JAR** that includes all your code and all 3rd party library dependencies.
-- Without it, `java -jar ...` will fail if dependencies aren’t provided, usually with `NoClassDefFoundError`.
+- Without it, `java -jar ...` will fail if dependencies aren't provided, usually with `NoClassDefFoundError`.
 - When Maven Shade runs, it often replaces your default jar (`target/artifact-id-version.jar`) with the shaded jar.
 - To always produce a `*-shaded.jar`, use:
 
@@ -84,110 +121,35 @@ It also demonstrates setting the log level dynamically at runtime via a system p
 
 ---
 
-## **Build the Application**
-
-```sh
-mvn clean package
-```
-- Compiles the code
-- Builds a shaded/fat jar
-
----
-
 ## **Running the Application**
 
-### **A. Using `java -jar` (preferred, with Shade/Boot plugin)**
+### **A. Using `java -jar` (preferred for distribution)**
 
 ```sh
 java -DLOG_LEVEL=DEBUG -jar target/logback-package-demo-03-1.0-SNAPSHOT.jar
 ```
-- The `-DLOG_LEVEL=DEBUG` part sets the system property, so Logback logs at DEBUG level (or whatever you set).
 
-**If you used the `<finalName>` or `<shadedArtifactAttached>` options, the file might be named `target/logback-package-demo-03-1.0-SNAPSHOT-shaded.jar` instead—use the file name actually present in your `target/` directory.**
-
----
-
-### **B. Using `java -cp` and specifying main class**
-
-If you did NOT use the Shade plugin, or want to run from a “skinny” jar:
-
-```sh
-java -DLOG_LEVEL=DEBUG -cp target/logback-package-demo-03-1.0-SNAPSHOT.jar:target/lib/* org.example.App
-```
-
-- You must include **all jars** in `target/lib` (if you manage dependencies yourselves); this is why Shade is so convenient!
-
----
-
-### **C. Using Maven Exec Plugin (for dev/testing, not deploy)**
+### **B. Using Maven Exec Plugin (dev/testing, no JAR needed)**
 
 ```sh
 mvn clean compile exec:java -Dexec.mainClass="org.example.App" -DLOG_LEVEL=DEBUG
 ```
-- Runs code without needing to build a jar.
-- Maven will wire the classpath and dependencies for you automatically.
 
----
+### **C. Using `java -cp` (manual classpath)**
 
-## **Notes**
-
-- If you see `NoClassDefFoundError` when running with `java -jar`, your dependencies are not bundled—ensure you are using Shade or similar.
-- Per-package log level control can be easily adjusted via the `<logger name="...">` entries in your `logback.xml`.
-- The `app.log` file is overwritten with each run (`<append>false</append>`), providing a clean log for every launch.
-
----
-
-## **Command Breakdown:**
-### **Detailed Explanation for:**
+```sh
+java -DLOG_LEVEL=DEBUG -cp target/logback-package-demo-03-1.0-SNAPSHOT.jar org.example.App
 ```
-mvn clean compile exec:java -Dexec.mainClass="com.example.App" -Dexec.args="" -DLOG_LEVEL=DEBUG
-```
-
-1. **`mvn`**  
-   Invokes Maven, the Java build system.
-
-2. **`clean`**  
-   Deletes the `target/` directory for a fresh build.
-
-3. **`compile`**  
-   Compiles your Java code into the `target/classes` directory.
-
-4. **`exec:java`**  
-   Calls the `exec:java` goal from the Maven Exec Plugin, which runs a Java class’s `main()` without requiring a jar.
-
-5. **`-Dexec.mainClass="com.example.App"`**  
-   Tells the exec plugin which class to run (`public static void main(String[] args)`).
-
-6. **`-Dexec.args=""`**  
-   Passes arguments to your program’s `main()` method; `""` means no arguments.
-
-7. **`-DLOG_LEVEL=DEBUG`**  
-   Sets a **system property** passed to the spawned JVM (`System.getProperty("LOG_LEVEL") == "DEBUG"`), so tools like Logback can dynamically adjust behavior.
-
-**What happens:**
-- Maven cleans and builds your code.
-- Spawns a JVM with the system property set, runs specified `main` class.
-- Your logging config (logback.xml) can access the property as `${LOG_LEVEL}`.
-
----
-
-## **Visual Steps**
-
-- `mvn ...` —> compiles
-- `exec:java` —> runs your app with classpath/deps set up
-- `-Dexec.mainClass` —> specifies which `main` to run
-- `-DLOG_LEVEL=DEBUG` —> logging system property passed to JVM
-- Logback picks up `${LOG_LEVEL}` to adjust logging in real time
 
 ---
 
 ## **Summary Table**
 
-| Command Type                   | For...                                   | Notes                              |
-|---------------------------------|------------------------------------------|-------------------------------------|
-| `java -jar ...`                 | Production/standalone use, fat JAR       | Needs all dependencies bundled      |
-| `java -cp ... MainClass`        | Small demos, custom classpath            | Needs all dependencies listed       |
-| `mvn exec:java ...`             | Dev use, skips JAR step                  | Maven sets up dependencies          |
-| `-DLOG_LEVEL=DEBUG`             | Dynamic log level at runtime             | Passed as system property           |
+| Command Type            | For...                              | Notes                          |
+|-------------------------|-------------------------------------|--------------------------------|
+| `java -jar ...`         | Production/standalone use, fat JAR  | Needs all dependencies bundled |
+| `java -cp ... MainClass`| Small demos, custom classpath       | Needs all dependencies listed  |
+| `mvn exec:java ...`     | Dev use, skips JAR step             | Maven sets up dependencies     |
+| `-DLOG_LEVEL=DEBUG`     | Dynamic log level at runtime        | Passed as system property      |
 
 ---

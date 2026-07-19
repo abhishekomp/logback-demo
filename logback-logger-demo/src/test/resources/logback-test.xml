@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  logback-test.xml — Logback configuration used ONLY during tests.
+
+  How it works:
+    Logback's lookup order for config files on the classpath is:
+      1. logback-test.xml  ← checked first (test classpath only)
+      2. logback.xml       ← used in production / normal runtime
+
+    Maven places src/test/resources BEFORE src/main/resources in the test classpath,
+    so this file takes priority when running tests.
+
+  Why have a separate test config?
+    - Tests should be fast and quiet — you rarely want DEBUG noise from all packages.
+    - You might want a simpler pattern (no timestamps, shorter logger names).
+    - You can redirect logs to a ListAppender in unit tests for assertions.
+    - You avoid accidentally writing to real log files during test runs.
+
+  Usage:
+    Just place this file at src/test/resources/logback-test.xml.
+    Maven picks it up automatically during the test phase.
+    No code changes needed.
+-->
+<configuration>
+
+    <!-- Minimal console appender for test output -->
+    <appender name="TEST_STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <!-- Short pattern — no date, just level + logger + message -->
+            <pattern>TEST | %-5level [%logger{25}] - %msg%n</pattern>
+        </encoder>
+    </appender>
+
+    <!--
+      Suppress noisy DEBUG output from your own code during tests.
+      Change to DEBUG if a test is failing and you need more detail.
+    -->
+    <logger name="org.example" level="WARN"/>
+    <logger name="wint-logger"  level="WARN" additivity="false">
+        <appender-ref ref="TEST_STDOUT"/>
+    </logger>
+
+    <!--
+      Suppress verbose DEBUG/INFO from third-party libraries (e.g. Hibernate, Spring, etc.)
+      Root at WARN keeps the test output clean.
+    -->
+    <root level="WARN">
+        <appender-ref ref="TEST_STDOUT"/>
+    </root>
+
+</configuration>
+

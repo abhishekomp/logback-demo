@@ -1,26 +1,71 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
+
+    <!--
+      PATTERN CHEAT SHEET:
+        %d{...}       Timestamp
+        [%thread]     Thread name
+        %-5level      Log level, left-padded to 5 chars (e.g. "INFO ", "DEBUG")
+        %logger{36}   Logger name, truncated to 36 chars
+        %msg          The log message
+        %n            Newline
+        %highlight()  Colorizes the wrapped text based on level (works in color-capable terminals)
+        %X{key}       MDC value for "key"; use :-default for a fallback (e.g. %X{requestId:-N/A})
+    -->
+
+    <!-- Appender 1: Plain console — used by root and org.example loggers -->
     <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
         <encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
-            <!--            <pattern>%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n</pattern>-->
-            <!-- Highlighting for console output -->
+            <!-- %highlight() wraps level + message in color based on severity -->
             <pattern>%d{yyyy-MM-dd HH:mm:ss} [%thread] %highlight(%-5level %logger{36} - %msg) %n</pattern>
-            <!--            <pattern>%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n</pattern>-->
         </encoder>
     </appender>
 
-    <!-- Logs with the EXPLICIT logger name at DEBUG and above -->
-    <!--Since it is set to DEBUG, it will also log INFO, WARN, and ERROR levels-->
-    <!-- Additivity is set to false to prevent log messages from being propagated to the root logger-->
-    <!--The default is additivity="true", which means log messages would also go to the root logger-->
+    <!--
+      Appender 2: MDC-aware console — includes MDC context values in each log line.
+      %X{requestId:-N/A} means: print the MDC value for "requestId", or "N/A" if not set.
+      This is the pattern style used in production for request tracing / correlation IDs.
+    -->
+    <appender name="STDOUT_MDC" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
+            <pattern>%d{yyyy-MM-dd HH:mm:ss} [%thread] %highlight(%-5level) %logger{30} [reqId=%X{requestId:-N/A} user=%X{userId:-N/A} order=%X{orderId:-N/A}] - %msg %n</pattern>
+        </encoder>
+    </appender>
+
+    <!--
+      EXPLICIT STRING LOGGER: "wint-logger"
+      - Used by FeatureScenarioLoggerDemo and AnotherClass.
+      - level="DEBUG" → logs DEBUG, INFO, WARN, ERROR
+      - additivity="false" → stops bubbling up to root; ONLY goes to STDOUT here.
+      - The default is additivity="true", meaning events also propagate to parent/root.
+    -->
     <logger name="wint-logger" level="DEBUG" additivity="false">
         <appender-ref ref="STDOUT"/>
     </logger>
 
-    <!-- Logs with package org.example at INFO and above -->
-    <logger name="org.example" level="INFO"/>
+    <!--
+      PACKAGE LOGGER: "org.example"
+      - Covers App, MDCDemo, and any other class in org.example.*.
+      - level="INFO" → hides DEBUG/TRACE for this package.
+      - additivity="false" → logs go ONLY to STDOUT_MDC (not up to root/STDOUT).
+        If you change this to additivity="true" (or remove the attribute),
+        each log line will appear TWICE: once from STDOUT_MDC here,
+        and once from STDOUT at root — great for understanding additivity!
+      - We set additivity="false" here because org.example has its own appender.
+        Use false when a logger has its own appender and you don't want duplication.
+    -->
+    <logger name="org.example" level="INFO" additivity="false">
+        <appender-ref ref="STDOUT_MDC"/>
+    </logger>
 
+    <!--
+      ROOT LOGGER: catch-all fallback.
+      - Any logger NOT matched above ends up here.
+      - level="WARN" → only WARN and ERROR reach the console from unknown loggers.
+      - Must always have at least one appender-ref or nothing will print!
+    -->
     <root level="WARN">
         <appender-ref ref="STDOUT"/>
     </root>
+
 </configuration>
